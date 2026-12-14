@@ -863,13 +863,23 @@
                     <input type="text" id="module-search" onkeyup="triggerDynamicSearch()" placeholder="🔍 Cari data..."
                         class="px-3.5 py-1.5 bg-slate-950 text-xs rounded-xl border border-slate-700 text-white focus:outline-none focus:border-ksssb-primary w-full sm:w-44 font-semibold">
 
-                    <div class="export-btn-group flex items-center gap-1.5">
+                    <div class="export-btn-group flex flex-wrap items-center gap-1.5">
                         <button onclick="openReportPreviewModal('module')"
                             class="px-2.5 py-1.5 bg-amber-950/70 hover:bg-amber-900 text-amber-300 text-xs font-bold rounded-xl border border-amber-600/60 flex items-center gap-1.5 cursor-pointer shadow active:scale-95"
                             title="Preview Dokumen Sebelum Cetak / Unduh">
                             <i class="fa-solid fa-eye text-amber-400"></i> <span>Preview</span>
                         </button>
-                        <button onclick="exportModuleData('pdf')"
+                        <button id="btn-export-pdf-intern" onclick="exportModuleData('pdf', 'intern')"
+                            class="hidden px-2.5 py-1.5 bg-red-900/70 hover:bg-red-800 text-white text-xs font-bold rounded-xl border border-red-600/70 flex items-center gap-1 cursor-pointer shadow active:scale-95"
+                            title="Cetak Versi Intern (Dengan Saldo Berjalan)">
+                            <i class="fa-solid fa-file-pdf text-red-300"></i> <span>PDF Intern</span>
+                        </button>
+                        <button id="btn-export-pdf-ekstern" onclick="exportModuleData('pdf', 'ekstern')"
+                            class="hidden px-2.5 py-1.5 bg-orange-900/70 hover:bg-orange-800 text-white text-xs font-bold rounded-xl border border-orange-600/70 flex items-center gap-1 cursor-pointer shadow active:scale-95"
+                            title="Cetak Versi Ekstern (Khusus Mutasi Bulan Ini)">
+                            <i class="fa-solid fa-file-pdf text-orange-300"></i> <span>PDF Ekstern</span>
+                        </button>
+                        <button id="btn-export-pdf-std" onclick="exportModuleData('pdf')"
                             class="px-2.5 py-1.5 bg-red-900/60 hover:bg-red-800 text-white text-xs font-bold rounded-xl border border-red-700/50 flex items-center gap-1 cursor-pointer shadow active:scale-95"
                             title="Download PDF Laporan">
                             <i class="fa-solid fa-file-pdf text-red-400"></i> <span class="hidden sm:inline">PDF</span>
@@ -1488,7 +1498,31 @@
                 </div>
 
                 <!-- Toolbar Aksi Preview Khusus -->
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Switch Mode Intern vs Ekstern (Khusus Rekening Utama & Petty Cash) -->
+                    <div id="previewReportModeSwitcher" class="hidden flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-700">
+                        <button type="button" onclick="switchReportMode('intern')" id="btnModeIntern"
+                            class="px-2.5 py-1 text-[10.5px] font-bold rounded-lg text-slate-300 hover:text-white transition-all cursor-pointer"
+                            title="Versi Intern (Dengan Saldo Berjalan)">Intern</button>
+                        <button type="button" onclick="switchReportMode('ekstern')" id="btnModeEkstern"
+                            class="px-2.5 py-1 text-[10.5px] font-bold rounded-lg text-slate-300 hover:text-white transition-all cursor-pointer"
+                            title="Versi Ekstern (Khusus Mutasi Bulan Ini)">Ekstern</button>
+                    </div>
+
+                    <!-- Switch Orientasi Kertas (Portrait vs Landscape) -->
+                    <div id="previewOrientationSwitcher" class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-700">
+                        <button type="button" onclick="switchReportOrientation('portrait')" id="btnOrientPortrait"
+                            class="px-2.5 py-1 text-[10.5px] font-bold rounded-lg text-slate-300 hover:text-white transition-all cursor-pointer flex items-center gap-1"
+                            title="Orientasi Portrait (Tegak)">
+                            <i class="fa-regular fa-file text-[10px]"></i><span>Portrait</span>
+                        </button>
+                        <button type="button" onclick="switchReportOrientation('landscape')" id="btnOrientLandscape"
+                            class="px-2.5 py-1 text-[10.5px] font-bold rounded-lg text-slate-300 hover:text-white transition-all cursor-pointer flex items-center gap-1"
+                            title="Orientasi Landscape (Mendatar)">
+                            <i class="fa-regular fa-file-lines text-[10px] rotate-90"></i><span>Landscape</span>
+                        </button>
+                    </div>
+
                     <!-- Tombol Download Utama Berdasarkan Format yang Dipilih -->
                     <button type="button" id="btnPreviewPrimaryDownloadTop" onclick="triggerActiveFormatDownload()"
                         class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg transition-all cursor-pointer active:scale-95">
@@ -4350,133 +4384,176 @@
                 .replace(/\s+/g, ' ').trim();
         }
 
-        function isPeriodCoveredByIuran(recordBulanStr, targetMonthName, targetYearStr, rawDateStr = "", rawKetStr = "") {
-            const months = getIndonesianMonthsList().map(m => m.toLowerCase());
+        function parseDateToMonthYearIdx(dateStr) {
+            const s = String(dateStr || "").trim();
+            if (!s) return null;
+            if (s.includes('/')) {
+                const parts = s.split(' ')[0].split('/');
+                if (parts.length >= 3) {
+                    const p0 = parseInt(parts[0], 10);
+                    const p1 = parseInt(parts[1], 10);
+                    const p2 = parts[2].trim().slice(0, 4);
+                    if (/^\d{4}$/.test(p2)) {
+                        if (p1 >= 1 && p1 <= 12) return { mIdx: p1 - 1, year: parseInt(p2, 10) };
+                        if (p0 >= 1 && p0 <= 12 && p1 > 12) return { mIdx: p0 - 1, year: parseInt(p2, 10) };
+                    }
+                }
+            } else if (s.includes('-')) {
+                const parts = s.split(' ')[0].split('-');
+                if (parts.length >= 3) {
+                    if (/^\d{4}$/.test(parts[0])) {
+                        const m = parseInt(parts[1], 10);
+                        if (m >= 1 && m <= 12) return { mIdx: m - 1, year: parseInt(parts[0], 10) };
+                    } else if (/^\d{4}$/.test(parts[2].slice(0, 4))) {
+                        const m = parseInt(parts[1], 10);
+                        if (m >= 1 && m <= 12) return { mIdx: m - 1, year: parseInt(parts[2].slice(0, 4), 10) };
+                    }
+                }
+            }
+            return null;
+        }
 
+        function findMentionedMonthIdx(textLower) {
+            const months = getIndonesianMonthsList().map(m => m.toLowerCase());
+            let bestPos = Infinity;
+            let bestIdx = -1;
+            months.forEach((m, idx) => {
+                const pos = textLower.indexOf(m);
+                if (pos !== -1 && pos < bestPos) {
+                    bestPos = pos;
+                    bestIdx = idx;
+                }
+                const shortM = m.slice(0, 3);
+                const shortMatch = textLower.match(new RegExp('\\b' + shortM + '\\b'));
+                if (shortMatch && shortMatch.index < bestPos) {
+                    bestPos = shortMatch.index;
+                    bestIdx = idx;
+                }
+            });
+            return bestIdx;
+        }
+
+        function getCoveredMonthYearKeys(recordBulanStr, rawDateStr = "", rawKetStr = "", nominal = 0) {
+            const months = getIndonesianMonthsList().map(m => m.toLowerCase());
+            const mainRec = String(recordBulanStr || "").trim();
+            const mainLow = mainRec.toLowerCase();
+            const ketLow = String(rawKetStr || "").trim().toLowerCase();
+            const dateParsed = parseDateToMonthYearIdx(rawDateStr);
+
+            const recYearMatches = mainLow.match(/\b(20\d{2})\b/g);
+            const ketYearMatches = ketLow.match(/\b(20\d{2})\b/g);
+            const baseYear = recYearMatches ? parseInt(recYearMatches[0], 10)
+                : (dateParsed ? dateParsed.year
+                : (ketYearMatches ? parseInt(ketYearMatches[0], 10) : null));
+
+            if (!baseYear) return [];
+
+            const nomNum = parseNominalAmount(nominal);
+            const nominalMonths = nomNum >= 60000 ? Math.floor(nomNum / 30000) : 1;
+            const durMatch = (mainLow + " " + ketLow).match(/\((\d+)\s*(?:bulan|bln)\)/i);
+            const explicitDur = durMatch ? parseInt(durMatch[1], 10) : 1;
+
+            // 1. Cek rentang eksplisit ("Juli 2026 - Juni 2027" atau "Juli s/d September 2026")
+            const rangeSource = mainLow || ketLow;
+            if (rangeSource.includes("s/d") || rangeSource.includes("sampai") || (rangeSource.includes("-") && !rangeSource.match(/^\d{4}-\d{2}-\d{2}/))) {
+                const parts = rangeSource.split(/s\/d|sampai|-/);
+                if (parts.length >= 2) {
+                    const startM = findMentionedMonthIdx(parts[0]);
+                    const endM = findMentionedMonthIdx(parts[1]);
+                    if (startM !== -1 && endM !== -1) {
+                        const y0Match = parts[0].match(/\b(20\d{2})\b/);
+                        const y1Match = parts[1].match(/\b(20\d{2})\b/);
+                        const startY = y0Match ? parseInt(y0Match[1], 10) : baseYear;
+                        let endY = y1Match ? parseInt(y1Match[1], 10) : startY;
+                        if (!y1Match && endM < startM) endY = startY + 1;
+
+                        const spanCount = ((endY - startY) * 12) + (endM - startM) + 1;
+                        if (spanCount >= 1 && spanCount <= 36) {
+                            const totalCount = Math.max(spanCount, nominalMonths, explicitDur);
+                            const keys = [];
+                            for (let i = 0; i < totalCount; i++) {
+                                const tot = startM + i;
+                                keys.push(months[tot % 12] + " " + (startY + Math.floor(tot / 12)));
+                            }
+                            return keys;
+                        }
+                    }
+                }
+            }
+
+            // 2. Cek frasa 1 Tahun Penuh / Setahun / 12 Bulan (terikat ketat ke baseYear / startM)
+            const fullText = (mainLow + " " + ketLow).trim();
+            if (fullText.includes("1 tahun") || fullText.includes("setahun") || fullText.includes("12 bulan")) {
+                const mentionedStart = findMentionedMonthIdx(mainLow);
+                const startM = (mentionedStart !== -1 && !mainLow.includes("desember")) ? mentionedStart : 0;
+                const totalCount = Math.max(12, nominalMonths);
+                const keys = [];
+                for (let i = 0; i < totalCount; i++) {
+                    const tot = startM + i;
+                    keys.push(months[tot % 12] + " " + (baseYear + Math.floor(tot / 12)));
+                }
+                return keys;
+            }
+
+            // 3. Cek daftar bulan dipisahkan koma ("Juli, Agustus 2026")
+            if (mainLow.includes(",")) {
+                const commaMonths = [];
+                mainLow.split(",").forEach(seg => {
+                    const idx = findMentionedMonthIdx(seg);
+                    if (idx !== -1 && !commaMonths.includes(idx)) commaMonths.push(idx);
+                });
+                if (commaMonths.length >= 2) {
+                    const keys = commaMonths.map(idx => months[idx] + " " + baseYear);
+                    if (nominalMonths > keys.length) {
+                        const startM = commaMonths[0];
+                        const extraKeys = [];
+                        for (let i = 0; i < nominalMonths; i++) {
+                            const tot = startM + i;
+                            extraKeys.push(months[tot % 12] + " " + (baseYear + Math.floor(tot / 12)));
+                        }
+                        return extraKeys;
+                    }
+                    return keys;
+                }
+            }
+
+            // 4. Bulan tunggal + ekspansi otomatis jika nominal > Rp 30.000 (misal Rp 60.000 = 2 bulan, Rp 90.000 = 3 bulan)
+            let startM = findMentionedMonthIdx(mainLow);
+            if (startM === -1) startM = findMentionedMonthIdx(ketLow);
+            if (startM === -1 && dateParsed) startM = dateParsed.mIdx;
+            if (startM === -1) return [];
+
+            const effectiveCount = Math.max(1, explicitDur, nominalMonths);
+            const keys = [];
+            for (let i = 0; i < effectiveCount; i++) {
+                const tot = startM + i;
+                keys.push(months[tot % 12] + " " + (baseYear + Math.floor(tot / 12)));
+            }
+            return keys;
+        }
+
+        function isPeriodCoveredByIuran(recordBulanStr, targetMonthName, targetYearStr, rawDateStr = "", rawKetStr = "", nominal = 0) {
+            const months = getIndonesianMonthsList().map(m => m.toLowerCase());
             let targetMIndex = -1;
             const targetMStr = String(targetMonthName || "").trim().toLowerCase();
             const targetY = String(targetYearStr || "").trim();
 
-            const numM = parseInt(targetMStr);
+            const numM = parseInt(targetMStr, 10);
             if (!isNaN(numM) && numM >= 1 && numM <= 12) {
                 targetMIndex = numM - 1;
             } else {
                 targetMIndex = months.indexOf(targetMStr);
             }
-            if (targetMIndex === -1) return false;
-            const targetMName = months[targetMIndex];
+            if (targetMIndex === -1 || !targetY) return false;
 
-            // Gabungkan seluruh konteks teks untuk pengecekan komprehensif
-            const mainRec = String(recordBulanStr || "").trim();
-            const fullContext = (mainRec + " " + String(rawDateStr || "") + " " + String(rawKetStr || "")).toLowerCase();
-            if (!fullContext.trim()) return false;
-
-            // 1. Cek tahun jika ada di dalam konteks
-            if (targetY) {
-                const yearMatches = fullContext.match(/\b(20\d{2})\b/g);
-                if (yearMatches && yearMatches.length > 0) {
-                    if (yearMatches.length === 1 && yearMatches[0] !== targetY) {
-                        if (!String(rawDateStr).includes(targetY)) return false;
-                    } else if (yearMatches.length >= 2) {
-                        const yStart = parseInt(yearMatches[0]);
-                        const yEnd = parseInt(yearMatches[1]);
-                        const tYNum = parseInt(targetY);
-                        if (tYNum < yStart || tYNum > yEnd) return false;
-                    }
-                }
-            }
-
-            // 2. 1 Tahun Penuh / 12 Bulan / Setahun
-            if (fullContext.includes("1 tahun") || fullContext.includes("setahun") || fullContext.includes("12 bulan") ||
-                (fullContext.includes("januari") && fullContext.includes("desember") && (fullContext.includes("-") || fullContext.includes("s/d")))) {
-                return true;
-            }
-
-            // 3. Nama bulan target langsung tercantum (misal: "November", "Nov")
-            if (fullContext.includes(targetMName)) {
-                return true;
-            }
-            const shortName = targetMName.slice(0, 3);
-            if (shortName.length === 3 && fullContext.match(new RegExp('\\b' + shortName + '\\b'))) {
-                return true;
-            }
-
-            // 4. Rentang Bulan (misal: "Januari 2026 - Desember 2026" atau "Juli s/d September 2026")
-            if (fullContext.includes("s/d") || fullContext.includes("sampai") || (fullContext.includes("-") && !fullContext.match(/^\d{4}-\d{2}-\d{2}/))) {
-                const foundIndices = [];
-                months.forEach((m, idx) => {
-                    if (fullContext.includes(m)) foundIndices.push(idx);
-                });
-                if (foundIndices.length >= 2) {
-                    const startIdx = Math.min(...foundIndices);
-                    const endIdx = Math.max(...foundIndices);
-                    if (targetMIndex >= startIdx && targetMIndex <= endIdx) {
-                        return true;
-                    }
-                }
-            }
-
-            // 5. Cek dari tanggal riil (DD/MM/YYYY atau YYYY-MM-DD atau MM/DD/YYYY)
-            const dateCandidates = [mainRec, String(rawDateStr || "")];
-            for (let i = 0; i < dateCandidates.length; i++) {
-                const dStr = dateCandidates[i].trim();
-                if (!dStr) continue;
-
-                if (dStr.includes('/')) {
-                    const parts = dStr.split(' ')[0].split('/');
-                    if (parts.length >= 3) {
-                        const p0 = parseInt(parts[0]);
-                        const p1 = parseInt(parts[1]);
-                        const p2 = parts[2].trim().slice(0, 4);
-                        const yMatches = !targetY || p2 === targetY;
-
-                        if (yMatches && p1 - 1 === targetMIndex) return true;
-                        if (yMatches && p0 - 1 === targetMIndex && p1 > 12) return true;
-                    }
-                } else if (dStr.includes('-')) {
-                    const parts = dStr.split(' ')[0].split('-');
-                    if (parts.length >= 3) {
-                        let recM = -1, recY = "";
-                        if (parts[0].length === 4) {
-                            recY = parts[0].trim();
-                            recM = parseInt(parts[1]) - 1;
-                        } else if (parts[2].length === 4) {
-                            recY = parts[2].trim();
-                            recM = parseInt(parts[1]) - 1;
-                        }
-                        const yMatches = !targetY || recY === targetY;
-                        if (yMatches && recM === targetMIndex) return true;
-                    }
-                }
-            }
-
-            return false;
+            const targetKey = months[targetMIndex] + " " + targetY;
+            const coveredKeys = getCoveredMonthYearKeys(recordBulanStr, rawDateStr, rawKetStr, nominal);
+            return coveredKeys.includes(targetKey);
         }
 
-        function getCoveredMonthsCount(recordBulanStr) {
-            if (!recordBulanStr) return 1;
-            const rec = String(recordBulanStr).trim().toLowerCase();
-            const months = getIndonesianMonthsList().map(m => m.toLowerCase());
-
-            if (rec.includes("1 tahun") || rec.includes("setahun") || rec.includes("12 bulan") || (rec.includes("januari") && rec.includes("desember") && (rec.includes("-") || rec.includes("s/d")))) {
-                return 12;
-            }
-
-            if (rec.includes("s/d") || rec.includes("sampai") || rec.includes("-")) {
-                const foundIndices = [];
-                months.forEach((m, idx) => {
-                    if (rec.includes(m)) foundIndices.push(idx);
-                });
-                if (foundIndices.length >= 2) {
-                    return (Math.max(...foundIndices) - Math.min(...foundIndices)) + 1;
-                }
-            }
-
-            if (rec.includes(",")) {
-                return rec.split(",").length;
-            }
-
-            return 1;
+        function getCoveredMonthsCount(recordBulanStr, rawDateStr = "", rawKetStr = "", nominal = 0) {
+            const keys = getCoveredMonthYearKeys(recordBulanStr, rawDateStr, rawKetStr, nominal);
+            return keys.length > 0 ? keys.length : 1;
         }
 
         function renderIuranPeriodSelectorHtml(inputId, currentValue) {
@@ -4683,8 +4760,8 @@
                         nama = ket.replace(/^(iuran|iuran anggota|bayar iuran)\s*[-:]?\s*/i, "").trim() || ("Anggota KSSSB (" + defaultPic + ")");
                     }
 
-                    if (nama && isPeriodCoveredByIuran(bln, selectedMonth, selectedYear, tgl, ket)) {
-                        const countMonths = getCoveredMonthsCount(bln || ket);
+                    if (nama && isPeriodCoveredByIuran(bln, selectedMonth, selectedYear, tgl, ket, nominal)) {
+                        const countMonths = getCoveredMonthsCount(bln, tgl, ket, nominal);
                         const nominalBln = countMonths > 1 ? Math.round(nominal / countMonths) : (nominal || 30000);
                         const noteTag = countMonths >= 12 ? " (1 Thn Penuh)" : (countMonths > 1 ? " (" + countMonths + " Bln)" : "");
                         const normKey = normalizeMemberName(nama);
@@ -4716,13 +4793,16 @@
                 const pic = getRowValue(row, iHeaders, "PIC") || "Admin";
                 const metode = getRowValue(row, iHeaders, "Metode Pembayaran") || "Iuran";
 
-                if (nama && isPeriodCoveredByIuran(bln, selectedMonth, selectedYear, tgl, ket)) {
+                if (nama && isPeriodCoveredByIuran(bln, selectedMonth, selectedYear, tgl, ket, nominal)) {
+                    const countMonths = getCoveredMonthsCount(bln, tgl, ket, nominal);
+                    const nominalBln = countMonths > 1 ? Math.round(nominal / countMonths) : (nominal || 30000);
+                    const noteTag = countMonths >= 12 ? " (1 Thn Penuh)" : (countMonths > 1 ? " (" + countMonths + " Bln)" : "");
                     const normKey = normalizeMemberName(nama);
                     if (normKey && !paidMap[normKey]) {
                         paidMap[normKey] = {
-                            nama: nama, tanggal: tgl || "-", nominal: nominal || 30000, metode: metode, pic: pic
+                            nama: nama, tanggal: tgl || "-", nominal: nominalBln, metode: metode + (metode.includes("(") ? "" : noteTag), pic: pic
                         };
-                        sumRealisasi += (nominal || 30000);
+                        sumRealisasi += nominalBln;
                     }
                 }
             });
@@ -5006,6 +5086,16 @@
             }
             headHtml += "</tr>";
             thead.innerHTML = headHtml;
+
+            const isFinancialModule = (sheetName === "KEUANGAN_UTAMA" || sheetName === "PETTY_CASH");
+            const btnPdfIntern = document.getElementById("btn-export-pdf-intern");
+            const btnPdfEkstern = document.getElementById("btn-export-pdf-ekstern");
+            const btnPdfStd = document.getElementById("btn-export-pdf-std");
+            if (btnPdfIntern && btnPdfEkstern && btnPdfStd) {
+                btnPdfIntern.classList.toggle("hidden", !isFinancialModule);
+                btnPdfEkstern.classList.toggle("hidden", !isFinancialModule);
+                btnPdfStd.classList.toggle("hidden", isFinancialModule);
+            }
 
             // Sinkronkan Tombol Tambah Record & Badge Read-Only sesuai RBAC Jabatan
             const btnAdd = document.getElementById("btn-module-add");
@@ -6004,13 +6094,82 @@
                 "</div>";
         }
 
+        function parseTransactionDateObj(dateStr) {
+            const s = String(dateStr || "").trim();
+            if (!s) return null;
+            if (s.includes('/')) {
+                const parts = s.split(' ')[0].split('/');
+                if (parts.length >= 3) {
+                    const d = parseInt(parts[0], 10);
+                    const m = parseInt(parts[1], 10);
+                    const y = parseInt(parts[2].trim().slice(0, 4), 10);
+                    if (!isNaN(d) && !isNaN(m) && !isNaN(y)) return new Date(y, m - 1, d);
+                }
+            } else if (s.includes('-')) {
+                const parts = s.split(' ')[0].split('-');
+                if (parts.length >= 3) {
+                    if (parts[0].length === 4) {
+                        const y = parseInt(parts[0], 10);
+                        const m = parseInt(parts[1], 10);
+                        const d = parseInt(parts[2], 10);
+                        if (!isNaN(d) && !isNaN(m) && !isNaN(y)) return new Date(y, m - 1, d);
+                    } else {
+                        const d = parseInt(parts[0], 10);
+                        const m = parseInt(parts[1], 10);
+                        const y = parseInt(parts[2].trim().slice(0, 4), 10);
+                        if (!isNaN(d) && !isNaN(m) && !isNaN(y)) return new Date(y, m - 1, d);
+                    }
+                }
+            }
+            return null;
+        }
+
+        function calculatePreviousEndingBalance(sheetName, selectedMonthVal, selectedYearVal) {
+            if (sheetName !== "KEUANGAN_UTAMA" && sheetName !== "PETTY_CASH") return 0;
+            const schema = SHEET_SCHEMAS[sheetName];
+            if (!schema || !selectedYearVal) return 0;
+
+            const targetYear = parseInt(selectedYearVal, 10);
+            const targetMonthNum = selectedMonthVal ? parseInt(selectedMonthVal, 10) : 1;
+            const periodStartDate = new Date(targetYear, targetMonthNum - 1, 1);
+
+            // Khusus Juni 2026 (awal periode kepengurusan / BAST): Saldo Awal dari bulan sebelumnya = Rp 0
+            const basePeriodStart = new Date(2026, 5, 1);
+            if (periodStartDate <= basePeriodStart) return 0;
+
+            const allRows = localDatabase[sheetName] || [];
+            let runningSaldo = 0;
+            allRows.forEach(r => {
+                const txDate = parseTransactionDateObj(getRowValue(r, schema.headers, "Tanggal"));
+                if (!txDate) return;
+                if (txDate < periodStartDate) {
+                    const j = String(getRowValue(r, schema.headers, "Jenis") || "").trim().toLowerCase();
+                    const n = parseNominalAmount(getRowValue(r, schema.headers, "Nominal"));
+                    if (j === "pemasukan") runningSaldo += n;
+                    else if (j === "pengeluaran") runningSaldo -= n;
+                }
+            });
+            return runningSaldo;
+        }
+
         // Builder Dokumen Laporan Modul Dinamis (Anti-Potong Data & Responsif)
-        function buildModuleReportDocument(sheetName) {
+        function buildModuleReportDocument(sheetName, reportMode, orientationPref) {
             const schema = SHEET_SCHEMAS[sheetName];
             if (!schema) return { success: false, message: "Skema modul tidak ditemukan" };
 
+            const isFinancialModule = (sheetName === "KEUANGAN_UTAMA" || sheetName === "PETTY_CASH");
+            const effectiveMode = isFinancialModule ? (reportMode || activeReportMode || 'intern') : 'ekstern';
+
             const data = getFilteredModuleRows(sheetName);
-            if (!data || data.length === 0) {
+            const monthEl = document.getElementById("moduleFilterMonth");
+            const yearEl = document.getElementById("moduleFilterYear");
+            const monthVal = monthEl ? monthEl.value : "";
+            const yearVal = yearEl ? yearEl.value : "";
+            const saldoAwal = (isFinancialModule && effectiveMode === 'intern')
+                ? calculatePreviousEndingBalance(sheetName, monthVal, yearVal)
+                : 0;
+
+            if ((!data || data.length === 0) && !(isFinancialModule && effectiveMode === 'intern' && saldoAwal !== 0)) {
                 return { success: false, message: "Tidak ada data pada periode ini untuk ditampilkan!" };
             }
 
@@ -6018,8 +6177,6 @@
             const signatures = getOfficialSignaturesHtml(sheetName);
 
             const isTransactional = ["KEUANGAN_UTAMA", "PETTY_CASH", "DONASI"].includes(sheetName);
-            const monthEl = document.getElementById("moduleFilterMonth");
-            const yearEl = document.getElementById("moduleFilterYear");
             const monthText = monthEl && monthEl.selectedIndex > 0 ? monthEl.options[monthEl.selectedIndex].text : "";
             const yearText = yearEl && yearEl.value ? yearEl.value : "";
 
@@ -6032,6 +6189,11 @@
                 } else {
                     periodeLabel = "Seluruh Periode Transaksi";
                 }
+                if (isFinancialModule) {
+                    periodeLabel += effectiveMode === 'intern'
+                        ? " — Versi Intern (Dengan Saldo Berjalan)"
+                        : " — Versi Ekstern (Mutasi Periode Ini)";
+                }
             } else if (sheetName === "SURVEY") {
                 const kelFilterVal = document.getElementById("moduleFilterKelayakan") ? document.getElementById("moduleFilterKelayakan").value : "";
                 const finFilterVal = document.getElementById("moduleFilterStatusFinal") ? document.getElementById("moduleFilterStatusFinal").value : "";
@@ -6042,34 +6204,45 @@
             }
 
             const datePrintStr = new Date().toLocaleString('id-ID');
-            // Filter agar kolom "No" tidak pernah ganda (karena tabel sudah membuat kolom penomoran indeks idx+1)
             const displayHeaders = (schema.tableHeaders || schema.headers).filter(h => {
                 const clean = String(h).trim().toLowerCase();
                 return clean !== "no" && clean !== "nomor" && clean !== "no.";
             });
 
-            // Modul dengan kolom banyak (> 5 kolom) otomatis menggunakan format Landscape A4 agar tabel presisi dan tidak terpotong
-            const isLandscape = displayHeaders.length > 5;
-            const baseFontSize = isLandscape ? "8pt" : "9.5pt";
-            const cellPadding = isLandscape ? "5px 6px" : "6px 8px";
+            // Orientasi Kertas: ikut pilihan user (Portrait / Landscape) atau otomatis (> 5 kolom -> Landscape)
+            const orientChoice = orientationPref || activeReportOrientation || 'auto';
+            const isLandscape = orientChoice === 'landscape' ? true : (orientChoice === 'portrait' ? false : (displayHeaders.length > 5));
+            const baseFontSize = isLandscape ? "8pt" : (displayHeaders.length > 5 ? "7pt" : "9.5pt");
+            const cellPadding = isLandscape ? "5px 6px" : (displayHeaders.length > 5 ? "4px 4px" : "6px 8px");
             const fontStack = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
             // Hitung ringkasan kas jika modul keuangan
             let summaryBoxHtml = "";
             let masukTotal = 0, keluarTotal = 0;
-            if (sheetName === "KEUANGAN_UTAMA" || sheetName === "PETTY_CASH") {
+            if (isFinancialModule) {
                 data.forEach(r => {
                     const j = String(getRowValue(r, schema.headers, "Jenis") || "").trim().toLowerCase();
                     const n = parseNominalAmount(getRowValue(r, schema.headers, "Nominal"));
                     if (j === "pemasukan") masukTotal += n;
                     if (j === "pengeluaran") keluarTotal += n;
                 });
-                const selisih = masukTotal - keluarTotal;
-                summaryBoxHtml = "<table border='1' cellspacing='0' cellpadding='5' style='margin-top:16px; margin-left:auto; width:360px; border-collapse:collapse; border:1px solid #94a3b8; font-size:9.5pt; font-family:" + fontStack + "; color:#0f172a;'>" +
-                    "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pemasukan:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#047857;'>Rp " + masukTotal.toLocaleString('id-ID') + "</td></tr>" +
-                    "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pengeluaran:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#b91c1c;'>Rp " + keluarTotal.toLocaleString('id-ID') + "</td></tr>" +
-                    "<tr style='background-color:#f8fafc;'><td style='padding:5px 8px; font-weight:bold; border-top:2px solid #334155;'>Sisa Saldo Kas Periode Ini:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; border-top:2px solid #334155;'>Rp " + selisih.toLocaleString('id-ID') + "</td></tr>" +
-                    "</table><div style='clear:both;'></div>";
+
+                if (effectiveMode === 'intern') {
+                    const saldoAkhirRiil = saldoAwal + masukTotal - keluarTotal;
+                    summaryBoxHtml = "<table border='1' cellspacing='0' cellpadding='5' style='margin-top:16px; margin-left:auto; width:380px; border-collapse:collapse; border:1px solid #94a3b8; font-size:9.5pt; font-family:" + fontStack + "; color:#0f172a;'>" +
+                        "<tr style='background-color:#f8fafc;'><td style='padding:5px 8px; font-weight:bold;'>Saldo Awal:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#1e293b;'>Rp " + saldoAwal.toLocaleString('id-ID') + "</td></tr>" +
+                        "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pemasukan:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#047857;'>Rp " + masukTotal.toLocaleString('id-ID') + "</td></tr>" +
+                        "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pengeluaran:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#b91c1c;'>Rp " + keluarTotal.toLocaleString('id-ID') + "</td></tr>" +
+                        "<tr style='background-color:#f1f5f9;'><td style='padding:5px 8px; font-weight:bold; border-top:2px solid #334155;'>Saldo Akhir Kas (Riil):</td><td style='padding:5px 8px; text-align:right; font-weight:bold; border-top:2px solid #334155; color:#0f172a;'>Rp " + saldoAkhirRiil.toLocaleString('id-ID') + "</td></tr>" +
+                        "</table><div style='clear:both;'></div>";
+                } else {
+                    const selisih = masukTotal - keluarTotal;
+                    summaryBoxHtml = "<table border='1' cellspacing='0' cellpadding='5' style='margin-top:16px; margin-left:auto; width:360px; border-collapse:collapse; border:1px solid #94a3b8; font-size:9.5pt; font-family:" + fontStack + "; color:#0f172a;'>" +
+                        "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pemasukan:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#047857;'>Rp " + masukTotal.toLocaleString('id-ID') + "</td></tr>" +
+                        "<tr><td style='padding:5px 8px; font-weight:bold;'>Total Pengeluaran:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; color:#b91c1c;'>Rp " + keluarTotal.toLocaleString('id-ID') + "</td></tr>" +
+                        "<tr style='background-color:#f8fafc;'><td style='padding:5px 8px; font-weight:bold; border-top:2px solid #334155;'>Sisa Saldo Kas Periode Ini:</td><td style='padding:5px 8px; text-align:right; font-weight:bold; border-top:2px solid #334155;'>Rp " + selisih.toLocaleString('id-ID') + "</td></tr>" +
+                        "</table><div style='clear:both;'></div>";
+                }
             }
 
             // Hitung pembagian lebar persentase kolom agar 100% presisi dan tidak pernah terpotong di kertas/preview
@@ -6101,6 +6274,36 @@
                 tableHtml += "<th style='" + colStyle + "'>" + h + "</th>";
             });
             tableHtml += "</tr></thead><tbody>";
+
+            // Baris Saldo Awal khusus Versi Intern (baris paling atas sebelum transaksi tanggal 1)
+            if (isFinancialModule && effectiveMode === 'intern') {
+                const startDateStr = (monthVal && yearVal)
+                    ? ("01/" + String(monthVal).padStart(2, '0') + "/" + yearVal)
+                    : (yearVal ? ("01/01/" + yearVal) : "-");
+                tableHtml += "<tr style='background-color:#f1f5f9; font-weight:700;'>";
+                tableHtml += "<td style='border:1px solid #cbd5e1; padding:" + cellPadding + "; text-align:center; vertical-align:top; font-weight:700; width:" + noColWidthPct + "%; box-sizing:border-box;'>-</td>";
+                displayHeaders.forEach((h, cIdx) => {
+                    const hLow = String(h).toLowerCase();
+                    let valCell = "-";
+                    let cellStyle = "border:1px solid #cbd5e1; padding:" + cellPadding + "; vertical-align:top; font-size:" + baseFontSize + "; width:" + colWidthPcts[cIdx] + "; word-wrap:break-word; overflow-wrap:break-word; word-break:break-word; box-sizing:border-box; font-weight:700;";
+                    if (hLow.includes("nominal")) {
+                        valCell = "Rp " + saldoAwal.toLocaleString('id-ID');
+                        cellStyle += " text-align:right; color:#0f172a;";
+                    } else if (hLow.includes("tanggal")) {
+                        valCell = startDateStr;
+                        cellStyle += " text-align:center;";
+                    } else if (hLow.includes("keterangan") || hLow.includes("kategori")) {
+                        valCell = "Saldo Awal (Sisa Saldo Bulan Sebelumnya)";
+                    } else if (hLow.includes("jenis")) {
+                        valCell = "Saldo Awal";
+                    } else if (hLow.includes("status")) {
+                        valCell = "Terverifikasi";
+                        cellStyle += " text-align:center;";
+                    }
+                    tableHtml += "<td style='" + cellStyle + "'>" + valCell + "</td>";
+                });
+                tableHtml += "</tr>";
+            }
 
             data.forEach((row, idx) => {
                 const bgRow = (idx % 2 === 1) ? "background-color:#fbfcfe;" : "";
@@ -6157,7 +6360,7 @@
             docBodyHtml += summaryBoxHtml;
             docBodyHtml += signatures;
 
-            const filenameBase = "LAPORAN_" + sheetName + "_" + (monthText ? monthText + "_" : "") + (yearText || "ALL");
+            const filenameBase = "LAPORAN_" + sheetName + (isFinancialModule ? ("_" + effectiveMode.toUpperCase()) : "") + "_" + (monthText ? monthText + "_" : "") + (yearText || "ALL");
 
             // Format Excel HTML
             let xlsHtml = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel' xmlns='http://www.w3.org/TR/REC-html40'>";
@@ -6184,7 +6387,7 @@
         }
 
         // Builder Dokumen Laporan Khusus Monitoring Iuran
-        function buildIuranReportDocument() {
+        function buildIuranReportDocument(orientationPref) {
             if (!cachedIuranReportData || !cachedIuranReportData.sudahBayarList) {
                 renderIuranMonitoringView();
             }
@@ -6296,43 +6499,31 @@
                 docHtml: docBodyHtml,
                 excelHtml: xlsHtml,
                 wordHtml: wordHtml,
-                isLandscape: false
+                isLandscape: (orientationPref === 'landscape')
             };
         }
 
         let activePreviewFormat = 'pdf';
+        let activeReportMode = 'intern';
+        let activeReportOrientation = 'auto';
+        let activePreviewTarget = 'module';
 
-        // Fungsi Membuka Modal Pratinjau Dokumen Khusus Per Jenis File (PDF, Word, Excel)
-        function openReportPreviewModal(mode, formatType) {
-            // Proteksi Akun Publik / Tamu: Dilarang mengunduh / mengekspor dokumen
-            const rStr = String(sessionRole || "");
-            const uStr = String(sessionUser || "");
-            if (rStr.includes("Read-Only") || rStr.includes("Tamu") || uStr.includes("Tamu")) {
-                showToast("Akses Dibatasi: Akun publik/tamu hanya dapat melihat data (tidak dapat mengunduh atau mengekspor dokumen).", "warning");
-                return;
-            }
-
-            activePreviewFormat = formatType || 'pdf';
-
+        function renderActivePreviewDocument() {
             let docData = null;
-            if (mode === 'iuran') {
-                docData = buildIuranReportDocument();
+            if (activePreviewTarget === 'iuran') {
+                docData = buildIuranReportDocument(activeReportOrientation);
             } else {
-                docData = buildModuleReportDocument(currentActiveModule);
+                docData = buildModuleReportDocument(currentActiveModule, activeReportMode, activeReportOrientation);
             }
-
             if (!docData || !docData.success) {
                 showToast((docData && docData.message) || "Tidak dapat memuat pratinjau dokumen!", "error");
-                return;
+                return false;
             }
-
             currentPreviewDocData = docData;
 
-            // Injeksi Konten Dokumen ke Kertas Preview
             const paperEl = document.getElementById("reportPreviewPaper");
             if (paperEl) {
                 paperEl.innerHTML = docData.docHtml;
-                // Jika dokumen landscape (kolom banyak), lebarkan kontainer kertas
                 if (docData.isLandscape) {
                     paperEl.classList.remove("max-w-3xl", "max-w-4xl");
                     paperEl.classList.add("max-w-5xl");
@@ -6341,9 +6532,38 @@
                     paperEl.classList.add("max-w-4xl");
                 }
             }
-
-            // Konfigurasi Tampilan Sesuai Format yang Dipilih (PDF, Word, atau Excel)
             updatePreviewModalUI(activePreviewFormat);
+            return true;
+        }
+
+        function switchReportMode(mode) {
+            activeReportMode = (mode === 'ekstern') ? 'ekstern' : 'intern';
+            renderActivePreviewDocument();
+        }
+
+        function switchReportOrientation(orient) {
+            activeReportOrientation = (orient === 'landscape') ? 'landscape' : 'portrait';
+            renderActivePreviewDocument();
+        }
+
+        // Fungsi Membuka Modal Pratinjau Dokumen Khusus Per Jenis File (PDF, Word, Excel)
+        function openReportPreviewModal(mode, formatType, reportMode) {
+            // Proteksi Akun Publik / Tamu: Dilarang mengunduh / mengekspor dokumen
+            const rStr = String(sessionRole || "");
+            const uStr = String(sessionUser || "");
+            if (rStr.includes("Read-Only") || rStr.includes("Tamu") || uStr.includes("Tamu")) {
+                showToast("Akses Dibatasi: Akun publik/tamu hanya dapat melihat data (tidak dapat mengunduh atau mengekspor dokumen).", "warning");
+                return;
+            }
+
+            activePreviewTarget = (mode === 'iuran') ? 'iuran' : 'module';
+            activePreviewFormat = formatType || 'pdf';
+            if (reportMode === 'intern' || reportMode === 'ekstern') {
+                activeReportMode = reportMode;
+            }
+            activeReportOrientation = 'auto';
+
+            if (!renderActivePreviewDocument()) return;
 
             const modalEl = document.getElementById("reportPreviewModal");
             if (modalEl) {
@@ -6373,6 +6593,30 @@
             const btnFooterText = document.getElementById("btnPreviewPrimaryDownloadFooterText");
 
             const docTitle = (currentPreviewDocData && currentPreviewDocData.title) || "Dokumen Laporan";
+
+            // Sinkronkan tombol switch Mode Intern / Ekstern & Orientasi Portrait / Landscape
+            const modeSwitcher = document.getElementById("previewReportModeSwitcher");
+            const showModeSwitcher = activePreviewTarget === 'module' && (currentActiveModule === "KEUANGAN_UTAMA" || currentActiveModule === "PETTY_CASH");
+            if (modeSwitcher) {
+                modeSwitcher.classList.toggle("hidden", !showModeSwitcher);
+            }
+            const bIntern = document.getElementById("btnModeIntern");
+            const bEkstern = document.getElementById("btnModeEkstern");
+            if (bIntern && bEkstern) {
+                bIntern.classList.toggle("bg-red-700", activeReportMode === 'intern');
+                bIntern.classList.toggle("text-white", activeReportMode === 'intern');
+                bEkstern.classList.toggle("bg-orange-700", activeReportMode === 'ekstern');
+                bEkstern.classList.toggle("text-white", activeReportMode === 'ekstern');
+            }
+            const isLandActive = !!(currentPreviewDocData && currentPreviewDocData.isLandscape);
+            const bPort = document.getElementById("btnOrientPortrait");
+            const bLand = document.getElementById("btnOrientLandscape");
+            if (bPort && bLand) {
+                bPort.classList.toggle("bg-slate-700", !isLandActive);
+                bPort.classList.toggle("text-white", !isLandActive);
+                bLand.classList.toggle("bg-slate-700", isLandActive);
+                bLand.classList.toggle("text-white", isLandActive);
+            }
 
             // Reset highlight tab buttons
             ["btnSwitchPdf", "btnSwitchWord", "btnSwitchExcel"].forEach(id => {
@@ -6526,14 +6770,14 @@
         }
 
         // Handler Tombol Toolbar Ekspor Modul (Otomatis Buka Preview Sesuai Jenis File Terlebih Dahulu)
-        function exportModuleData(formatType) {
+        function exportModuleData(formatType, reportMode) {
             const rStr = String(sessionRole || "");
             const uStr = String(sessionUser || "");
             if (rStr.includes("Read-Only") || rStr.includes("Tamu") || uStr.includes("Tamu")) {
                 showToast("Akses Dibatasi: Akun publik/tamu hanya dapat melihat data.", "warning");
                 return;
             }
-            openReportPreviewModal('module', formatType || 'pdf');
+            openReportPreviewModal('module', formatType || 'pdf', reportMode);
         }
 
         // Handler Tombol Toolbar Ekspor Iuran (Otomatis Buka Preview Sesuai Jenis File Terlebih Dahulu)
